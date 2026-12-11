@@ -150,10 +150,6 @@ render_page_header(
     badge_text="Agent 1 • Resume Analysis Agent",
     badge_icon=":material/description:",
 )
-st.info(
-    "**Public Demo Notice:** Avoid uploading sensitive personal resumes on a shared public demo URL. Use a sample or anonymized PDF resume.",
-    icon=":material/privacy_tip:",
-)
 
 api_status = get_api_key_status()
 if not api_status["configured"]:

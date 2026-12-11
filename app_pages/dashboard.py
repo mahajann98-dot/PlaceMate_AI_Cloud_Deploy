@@ -19,14 +19,14 @@ from utils.ui_helper import (
     render_mini_stat_tile,
 )
 
+auth_user = st.session_state.get("auth_user", {})
 profile = get_student_profile()
 records = get_all_real_assessment_records()
 snapshot = compute_readiness_snapshot(profile, records)
-sample_metrics = get_dashboard_metrics()
 activities = get_recent_activities(limit=5)
 
 has_real_data = snapshot["assessed_count"] > 0
-student_name = profile.get("full_name", "MBA Candidate")
+student_name = profile.get("full_name") or auth_user.get("email", "MBA Candidate")
 mod_scores = snapshot["module_scores"]
 mod_counts = snapshot["module_counts"]
 
@@ -64,10 +64,6 @@ else:
 
 # ---- 1. Executive Welcome Strip ----
 st.markdown(f"### Welcome back, {student_name}")
-st.warning(
-    "**Shared Public Demo:** This online demo uses dummy student data and a shared temporary SQLite database that resets on server restart. Please do **not** upload confidential or personal documents.",
-    icon=":material/public:",
-)
 if has_real_data:
     r_txt = f"{mod_scores['Resume Analysis']}/100" if mod_scores["Resume Analysis"] is not None else "Not Assessed"
     j_txt = f"{mod_scores['Job Matching']}%" if mod_scores["Job Matching"] is not None else "Not Assessed"
@@ -78,7 +74,7 @@ if has_real_data:
     )
 else:
     st.caption(
-        f"Sample Preview — Readiness: **{sample_metrics['overall_readiness']}%**  •  Resume: **{sample_metrics['resume_score']}/100**  •  Job Match: **{sample_metrics['job_match_score']}%**  •  Complete Agent 1 to unlock live scores."
+        "Your private workspace is ready. Start with **Resume Analyzer (Agent 1)** below to generate your live readiness score."
     )
 
 # ---- 2. Quick Agentic Launcher Bar (Talentry-style top bar) ----
@@ -132,39 +128,28 @@ with right_rail:
     # Your Progress 2x2 Mini-Tiles + Bar
     with st.container(border=True):
         st.markdown("#### Your Progress")
+        readiness_val = int(snapshot["overall_score"] or 0)
         if has_real_data:
-            readiness_val = int(snapshot["overall_score"] or 0)
             st.caption(f"**{snapshot['readiness_category']}** • {snapshot['assessed_count']}/5 Agents Assessed")
-            r1 = st.columns(2)
-            with r1[0]:
-                render_mini_stat_tile(str(mod_counts["Resume Analysis"]), "Resumes", "#F5F3FF", "#6D28D9")
-            with r1[1]:
-                render_mini_stat_tile(str(mod_counts["Job Matching"]), "Job Matches", "#EFF6FF", "#1D4ED8")
-            r2 = st.columns(2)
-            with r2[0]:
-                render_mini_stat_tile(
-                    str(mod_counts["Mock Interview"] + mod_counts["Answer Evaluation"]),
-                    "Interviews",
-                    "#FFFBEB",
-                    "#B45309",
-                )
-            with r2[1]:
-                render_mini_stat_tile(str(mod_counts["GD Preparation"]), "GD Rounds", "#ECFDF5", "#047857")
         else:
-            readiness_val = int(sample_metrics["overall_readiness"])
-            st.caption("Sample Preview Metrics")
-            r1 = st.columns(2)
-            with r1[0]:
-                render_mini_stat_tile(f"{sample_metrics['resume_score']}%", "Resume", "#F5F3FF", "#6D28D9")
-            with r1[1]:
-                render_mini_stat_tile(f"{sample_metrics['job_match_score']}%", "Job Match", "#EFF6FF", "#1D4ED8")
-            r2 = st.columns(2)
-            with r2[0]:
-                render_mini_stat_tile(f"{sample_metrics['interview_score']}%", "Interview", "#FFFBEB", "#B45309")
-            with r2[1]:
-                render_mini_stat_tile("0", "Real Runs", "#ECFDF5", "#047857")
+            st.caption("0/5 Agents Assessed — Start with Resume Analyzer")
+        r1 = st.columns(2)
+        with r1[0]:
+            render_mini_stat_tile(str(mod_counts["Resume Analysis"]), "Resumes", "#F5F3FF", "#6D28D9")
+        with r1[1]:
+            render_mini_stat_tile(str(mod_counts["Job Matching"]), "Job Matches", "#EFF6FF", "#1D4ED8")
+        r2 = st.columns(2)
+        with r2[0]:
+            render_mini_stat_tile(
+                str(mod_counts["Mock Interview"] + mod_counts["Answer Evaluation"]),
+                "Interviews",
+                "#FFFBEB",
+                "#B45309",
+            )
+        with r2[1]:
+            render_mini_stat_tile(str(mod_counts["GD Preparation"]), "GD Rounds", "#ECFDF5", "#047857")
 
-        st.caption(f"Overall Placement Readiness: **{readiness_val}%**")
+        st.caption(f"Overall Placement Readiness: **{readiness_val}%**" if has_real_data else "Overall Placement Readiness: **Not Assessed**")
         st.progress(min(max(readiness_val, 0), 100) / 100)
         if st.button("Placement Readiness →", icon=":material/analytics:", key="rail_readiness", width="stretch"):
             st.switch_page("app_pages/placement_readiness.py")
@@ -234,12 +219,12 @@ with main_grid:
     g_row1 = st.columns(3)
     for col, (t, d, tag, st_p, meta, key, pg) in zip(g_row1, agents_grid[:3]):
         with col:
-            render_agent_card(t, d, tag, st_p, meta, key, pg, is_featured=(tag == featured_agent))
+            render_agent_card(t, d, tag, st_p, meta, key, pg, is_featured=False)
 
     g_row2 = st.columns(3)
     for col, (t, d, tag, st_p, meta, key, pg) in zip(g_row2, agents_grid[3:]):
         with col:
-            render_agent_card(t, d, tag, st_p, meta, key, pg, is_featured=(tag == featured_agent))
+            render_agent_card(t, d, tag, st_p, meta, key, pg, is_featured=False)
 
     # Bottom Analytics & Activity Row inside Main Grid
     bot_l, bot_r = st.columns(2)

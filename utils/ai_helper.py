@@ -20,6 +20,7 @@ from google.genai import errors, types
 from pydantic import BaseModel
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+PARENT_ENV_PATH = Path(__file__).resolve().parent.parent.parent / ".env"
 
 # Configurable primary and fallback models (all verified available for generateContent)
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -46,7 +47,10 @@ def _get_secret_or_env(name: str, default: str = "") -> str:
     except Exception:
         pass
 
-    load_dotenv(dotenv_path=ENV_PATH, override=True)
+    if ENV_PATH.exists():
+        load_dotenv(dotenv_path=ENV_PATH, override=True)
+    elif PARENT_ENV_PATH.exists():
+        load_dotenv(dotenv_path=PARENT_ENV_PATH, override=False)
     return os.getenv(name, default).strip()
 
 

@@ -1,7 +1,7 @@
-"""PlaceMate AI — Main Streamlit entry point.
+"""PlaceMate AI — Main Streamlit entry point (Multi-User Cloud Edition).
 
-Configures the page, initializes the local SQLite database automatically,
-applies the SaaS design system, and defines the 9-page sidebar navigation.
+Handles student authentication (Sign In / Register), profile completion routing,
+per-user Light/Dark theme persistence, Smartphone Simulator, and 9-page navigation.
 """
 
 from pathlib import Path
@@ -9,12 +9,14 @@ from pathlib import Path
 import streamlit as st
 
 from utils.ai_helper import get_api_key_status
-from utils.db_helper import get_all_real_assessment_records, get_student_profile, init_db
+from utils.auth_helper import authenticate_user, logout_user, register_user
+from utils.db_helper import get_all_real_assessment_records, get_student_profile, init_db, update_user_theme
 from utils.readiness_engine import compute_readiness_snapshot
 from utils.ui_helper import (
     VIEW_DESKTOP,
     VIEW_MOBILE,
     inject_saas_polish,
+    is_dark_mode,
     is_mobile_view,
     render_mobile_phone_chrome,
 )
@@ -32,16 +34,22 @@ st.set_page_config(
 
 @st.cache_resource
 def initialize_database() -> bool:
-    """Create SQLite tables and initial sample data once per server startup."""
+    """Create SQLite tables once per server startup."""
     init_db()
     return True
 
 
+DB_FILE_PATH = Path(__file__).resolve().parent / "placemate.db"
+if not DB_FILE_PATH.exists():
+    initialize_database.clear()
 initialize_database()
+
 if "app_view_mode" not in st.session_state:
     st.session_state["app_view_mode"] = VIEW_DESKTOP
 if "mobile_menu_open" not in st.session_state:
     st.session_state["mobile_menu_open"] = False
+if "theme_mode" not in st.session_state:
+    st.session_state["theme_mode"] = "Light"
 
 
 def _switch_to_mobile() -> None:
@@ -57,13 +65,88 @@ def _switch_to_desktop() -> None:
 def _toggle_mobile_menu() -> None:
     st.session_state["mobile_menu_open"] = not st.session_state.get("mobile_menu_open", False)
 
+
+# ---- AUTHENTICATION GATE ----
+auth_user = st.session_state.get("auth_user")
+
+if not auth_user:
+    inject_saas_polish(is_mobile=False, is_dark=False)
+    _, mid_col, _ = st.columns([1, 1.8, 1])
+    with mid_col:
+        if LOGO_PATH.exists():
+            st.image(str(LOGO_PATH), width=230)
+        st.markdown("## Welcome to PlaceMate AI")
+        st.caption(
+            "Sign in or create your student account to access your private MBA placement workspace."
+        )
+
+        tab_login, tab_register, tab_forgot = st.tabs(
+            ["Sign In", "Create Account", "Forgot Password"]
+        )
+
+        with tab_login:
+            with st.form("login_form"):
+                login_email = st.text_input("Email Address", placeholder="student@college.edu", key="login_email")
+                login_pw = st.text_input("Password", type="password", key="login_pw")
+                login_btn = st.form_submit_button(
+                    "Sign In",
+                    icon=":material/login:",
+                    type="primary",
+                    width="stretch",
+                )
+            if login_btn:
+                ok, result = authenticate_user(login_email, login_pw)
+                if ok and isinstance(result, dict):
+                    st.session_state["auth_user"] = result
+                    st.session_state["theme_mode"] = result.get("theme_mode", "Light")
+                    st.rerun()
+                else:
+                    st.error(str(result), icon=":material/error:")
+
+        with tab_register:
+            with st.form("register_form"):
+                reg_email = st.text_input("Email Address", placeholder="student@college.edu", key="reg_email")
+                reg_pw = st.text_input("Password (min 8 characters)", type="password", key="reg_pw")
+                reg_pw2 = st.text_input("Confirm Password", type="password", key="reg_pw2")
+                reg_btn = st.form_submit_button(
+                    "Create Account",
+                    icon=":material/person_add:",
+                    type="primary",
+                    width="stretch",
+                )
+            if reg_btn:
+                ok, result = register_user(reg_email, reg_pw, reg_pw2)
+                if ok and isinstance(result, dict):
+                    st.session_state["auth_user"] = result
+                    st.session_state["theme_mode"] = "Light"
+                    st.success("Account created! Redirecting to Profile Setup...", icon=":material/check_circle:")
+                    st.rerun()
+                else:
+                    st.error(str(result), icon=":material/error:")
+
+        with tab_forgot:
+            st.info(
+                "Automated password-reset emails require an SMTP service or external auth provider "
+                "(such as Supabase Auth) configured in Streamlit Secrets. If you forgot your password on a "
+                "new demo session, please create a new account or contact your administrator.",
+                icon=":material/lock_reset:",
+                title="Password Reset Notice",
+            )
+    st.stop()
+
+
+# ---- AUTHENTICATED WORKSPACE ----
+profile_completed = bool(auth_user.get("profile_completed", False))
+if "theme_mode" not in st.session_state:
+    st.session_state["theme_mode"] = auth_user.get("theme_mode", "Light")
+
 pages = {
     "Overview": [
         st.Page(
             PAGES_DIR / "dashboard.py",
             title="Dashboard",
             icon=":material/dashboard:",
-            default=True,
+            default=profile_completed,
             help="Placement readiness overview, KPIs, quick access, and recommended next actions.",
         ),
     ],
@@ -116,7 +199,8 @@ pages = {
             PAGES_DIR / "settings.py",
             title="Settings",
             icon=":material/settings:",
-            help="Manage your student profile and check your Gemini API key configuration.",
+            default=not profile_completed,
+            help="Complete your student profile, switch Light/Dark mode, and check API status.",
         ),
     ],
 }
@@ -136,45 +220,49 @@ with st.sidebar:
         snap = {"overall_score": None, "readiness_category": "Unavailable", "assessed_count": 0}
     api_status = get_api_key_status()
 
-    if profile:
-        full_name = profile.get("full_name", "MBA Candidate")
-        initials = "".join(part[0].upper() for part in full_name.split()[:2]) or "MB"
-        st.html(
-            f"""
+    display_name = profile.get("full_name") or auth_user.get("email", "Student")
+    initials = "".join(part[0].upper() for part in display_name.split()[:2]) or "MB"
+    sub_line = (
+        f"{profile.get('specialization', '')} • {profile.get('graduation_year', '')}"
+        if profile
+        else auth_user.get("email", "")
+    )
+    st.html(
+        f"""
+        <div style="
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: {'#1E293B' if is_dark_mode() else '#F8FAFC'};
+            border: 1px solid {'#334155' if is_dark_mode() else '#E2E8F0'};
+            border-radius: 12px;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+        ">
             <div style="
+                width: 36px;
+                height: 36px;
+                border-radius: 50%;
+                background: linear-gradient(135deg, #5B5BD6 0%, #1E3A8A 100%);
+                color: #ffffff;
+                font-weight: 700;
+                font-size: 0.85rem;
                 display: flex;
                 align-items: center;
-                gap: 10px;
-                background: #F8FAFC;
-                border: 1px solid #E2E8F0;
-                border-radius: 12px;
-                padding: 8px 10px;
-                margin-bottom: 8px;
-            ">
-                <div style="
-                    width: 36px;
-                    height: 36px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #5B5BD6 0%, #1E3A8A 100%);
-                    color: #ffffff;
-                    font-weight: 700;
-                    font-size: 0.85rem;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    flex-shrink: 0;
-                ">{initials}</div>
-                <div style="overflow: hidden;">
-                    <div style="font-weight: 700; font-size: 0.88rem; color: #0F172A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                        {full_name}
-                    </div>
-                    <div style="font-size: 0.75rem; color: #475569;">
-                        {profile.get('specialization', '')} • {profile.get('graduation_year', '')}
-                    </div>
+                justify-content: center;
+                flex-shrink: 0;
+            ">{initials}</div>
+            <div style="overflow: hidden;">
+                <div style="font-weight: 700; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+                    {display_name}
+                </div>
+                <div style="font-size: 0.74rem; opacity: 0.8;">
+                    {sub_line}
                 </div>
             </div>
-            """
-        )
+        </div>
+        """
+    )
 
     st.caption("READINESS SNAPSHOT")
     if snap["overall_score"] is not None:
@@ -185,19 +273,9 @@ with st.sidebar:
 
     st.caption("DISPLAY MODE")
     if not is_mobile_view():
-        st.button(
-            VIEW_MOBILE,
-            key="enter_mobile_btn",
-            on_click=_switch_to_mobile,
-            width="stretch",
-        )
+        st.button(VIEW_MOBILE, key="enter_mobile_btn", on_click=_switch_to_mobile, width="stretch")
     else:
-        st.button(
-            VIEW_DESKTOP,
-            key="sidebar_exit_mobile_btn",
-            on_click=_switch_to_desktop,
-            width="stretch",
-        )
+        st.button(VIEW_DESKTOP, key="sidebar_exit_mobile_btn", on_click=_switch_to_desktop, width="stretch")
 
     st.caption("AI ENGINE STATUS")
     if api_status["configured"]:
@@ -205,10 +283,25 @@ with st.sidebar:
     else:
         st.badge("API Key Not Set", icon=":material/key_off:", color="orange")
 
-inject_saas_polish(is_mobile=is_mobile_view())
+    st.divider()
+    st.button("Sign Out", icon=":material/logout:", key="sidebar_logout_btn", on_click=logout_user, width="stretch")
+
+
+def _toggle_theme_mode() -> None:
+    """Toggle between Light and Dark Mode and persist to the user's account."""
+    new_mode = "Light" if is_dark_mode() else "Dark"
+    st.session_state["theme_mode"] = new_mode
+    if st.session_state.get("auth_user"):
+        st.session_state["auth_user"]["theme_mode"] = new_mode
+    uid = int((st.session_state.get("auth_user") or {}).get("id") or 0)
+    if uid > 0:
+        update_user_theme(uid, new_mode)
+
+
+inject_saas_polish(is_mobile=is_mobile_view(), is_dark=is_dark_mode())
 
 if is_mobile_view():
-    render_mobile_phone_chrome()
+    render_mobile_phone_chrome(is_dark=is_dark_mode())
     with st.container(key="mobile_nav_row"):
         nav_col, exit_col = st.columns(2)
         with nav_col:
@@ -246,6 +339,22 @@ if is_mobile_view():
                     ):
                         st.session_state["mobile_menu_open"] = False
                         st.switch_page(pg)
+            st.divider()
+            st.button("Sign Out", icon=":material/logout:", key="mob_logout_btn", on_click=logout_user, width="stretch")
 
-st.title(current_page.title, icon=current_page.icon)
+with st.container(key="top_header_bar"):
+    col_ratios = [2.2, 1.15] if is_mobile_view() else [5.2, 1.05]
+    title_col, theme_col = st.columns(col_ratios, vertical_alignment="center")
+    with title_col:
+        st.title(current_page.title, icon=current_page.icon)
+    with theme_col:
+        theme_btn_label = "🌙 Dark" if is_dark_mode() else "☀️ Light"
+        theme_btn_help = "Switch to Light Mode" if is_dark_mode() else "Switch to Dark Mode"
+        st.button(
+            theme_btn_label,
+            key="top_theme_toggle_btn",
+            on_click=_toggle_theme_mode,
+            help=theme_btn_help,
+            type="secondary",
+        )
 current_page.run()

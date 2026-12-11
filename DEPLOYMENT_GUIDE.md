@@ -45,7 +45,8 @@ Optional model overrides (defaults already work):
 
 ---
 
-## 4. Important Cloud Limitations & Privacy Notes
-- **Ephemeral SQLite Database:** On Streamlit Community Cloud, `placemate.db` is created automatically on startup with safe sample demo data (`Aarav Sharma`). Because Streamlit Cloud uses an ephemeral filesystem, **any new records saved during a cloud session do NOT persist after app restarts, sleeps, or redeployments** (they reset to the fresh demo database).
-- **Single-User Demo Architecture:** PlaceMate AI does not include multi-user login or per-user data isolation. If your deployed URL is public, **all concurrent visitors share the same single-user SQLite session** until the container restarts. Advise public visitors not to upload confidential personal resumes on a shared public demo.
-- **API Quota:** All public visitors share your `GEMINI_API_KEY` free-tier rate limit.
+## 4. Important Cloud Persistence & Architecture Notes
+- **Multi-User Authentication & Data Isolation:** Every student registers with their own email and PBKDF2-SHA256 hashed password. All profiles, resumes, job matches, mock interviews, evaluations, GD sessions, chats, roadmaps, and Light/Dark theme preferences are strictly isolated by `user_id`.
+- **Ephemeral SQLite on Streamlit Community Cloud:** Local SQLite (`placemate.db`) persists across restarts on a local machine or persistent volume, **but Streamlit Community Cloud uses an ephemeral container filesystem**. On Streamlit Cloud, accounts and assessment records reset when the container sleeps, restarts, or redeploys.
+- **Permanent Cloud Persistence Option:** For permanent multi-user persistence across Streamlit Cloud restarts, configure a managed external database (such as PostgreSQL / Supabase) instead of local SQLite.
+- **API Quota:** Public visitors share your `GEMINI_API_KEY` free-tier rate limit.

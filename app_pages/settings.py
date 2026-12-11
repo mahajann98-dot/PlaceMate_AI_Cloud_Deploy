@@ -1,4 +1,6 @@
-"""Settings page — Student Profile & Gemini API Key status."""
+"""Settings & Profile Completion page — PlaceMate AI (Multi-User Cloud Edition)."""
+
+from __future__ import annotations
 
 import streamlit as st
 
@@ -11,23 +13,34 @@ from utils.db_helper import (
 from utils.ui_helper import render_page_header
 
 render_page_header(
-    subtitle="Manage your MBA student profile and verify your local Gemini API configuration.",
+    subtitle="Manage your MBA student profile, appearance theme, and Gemini API configuration.",
     badge_text="Profile & Configuration",
     badge_icon=":material/settings:",
 )
 
-profile = get_student_profile()
+auth_user = st.session_state.get("auth_user", {})
+user_id = int(auth_user.get("id", 0))
+is_first_setup = not bool(auth_user.get("profile_completed", False))
+
+if is_first_setup:
+    st.info(
+        "Welcome to PlaceMate AI! Complete your academic and career profile below, then click **Save Profile** to go straight to your Dashboard.",
+        icon=":material/person:",
+        title="Step 1: Complete Your Student Profile",
+    )
+
+profile = get_student_profile(user_id=user_id)
 api_status = get_api_key_status()
 
-col_profile, col_api = st.columns([3, 2])
+col_profile, col_right = st.columns([3, 2])
 
 with col_profile:
     with st.container(border=True):
         st.markdown("#### Student Profile")
-        st.caption("This profile personalizes every AI agent across PlaceMate AI.")
+        st.caption(f"Account: **{auth_user.get('email', '')}** • Personalizes all 6 AI agents.")
         with st.form("student_profile_form"):
-            full_name = st.text_input("Full Name", value=profile.get("full_name", ""))
-            college_name = st.text_input("Business School / College", value=profile.get("college_name", ""))
+            full_name = st.text_input("Full Name *", value=profile.get("full_name", ""), key="prof_full_name")
+            college_name = st.text_input("Business School / College *", value=profile.get("college_name", ""), key="prof_college")
 
             current_spec = profile.get("specialization", MBA_SPECIALIZATIONS[0])
             spec_index = (
@@ -36,12 +49,12 @@ with col_profile:
                 else 0
             )
             specialization = st.selectbox(
-                "MBA Specialization",
+                "MBA Specialization *",
                 options=MBA_SPECIALIZATIONS,
                 index=spec_index,
             )
 
-            target_role = st.text_input("Target Placement Role", value=profile.get("target_role", ""))
+            target_role = st.text_input("Target Placement Role *", value=profile.get("target_role", ""), key="prof_target_role")
 
             c1, c2 = st.columns(2)
             with c1:
@@ -75,7 +88,7 @@ with col_profile:
             )
             if submitted:
                 if not full_name.strip() or not college_name.strip() or not target_role.strip():
-                    st.error("Please fill in your Name, College, and Target Role.")
+                    st.error("Please fill in Full Name, College, and Target Placement Role.")
                 else:
                     update_student_profile(
                         full_name=full_name.strip(),
@@ -85,11 +98,13 @@ with col_profile:
                         graduation_year=int(graduation_year),
                         cgpa=float(cgpa),
                         bio=bio.strip(),
+                        user_id=user_id,
                     )
-                    st.success("Profile saved to local SQLite database!", icon=":material/check_circle:")
-                    st.rerun()
+                    st.session_state["auth_user"]["profile_completed"] = True
+                    st.toast("Profile saved! Redirecting to Dashboard...", icon=":material/check_circle:")
+                    st.switch_page("app_pages/dashboard.py")
 
-with col_api:
+with col_right:
     with st.container(border=True):
         st.markdown("#### Gemini API Key Status")
         if api_status["configured"]:
