@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="44" viewBox="0 0 220 44" fill="none">
+  <defs>
+    <linearGradient id="pmGrad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6D28D9"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="4" width="36" height="36" rx="10" fill="url(#pmGrad)"/>
+  <path d="M20 13L10 18L20 23L30 18L20 13Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M13.5 20.5V26.5C13.5 28.2 16.4 29.8 20 29.8C23.6 29.8 26.5 28.2 26.5 26.5V20.5" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <text x="48" y="21" font-family="Inter, Segoe UI, sans-serif" font-size="17" font-weight="700" fill="#0F172A">PlaceMate AI</text>
+  <text x="48" y="36" font-family="Inter, Segoe UI, sans-serif" font-size="11" font-weight="600" fill="#5B5BD6">MBA Placement Coach</text>
+</svg>
