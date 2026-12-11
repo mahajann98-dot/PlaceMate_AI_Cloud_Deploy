@@ -26,7 +26,7 @@ snapshot = compute_readiness_snapshot(profile, records)
 activities = get_recent_activities(limit=5)
 
 has_real_data = snapshot["assessed_count"] > 0
-student_name = profile.get("full_name") or auth_user.get("email", "MBA Candidate")
+student_name = profile.get("full_name") or "MBA Candidate"
 mod_scores = snapshot["module_scores"]
 mod_counts = snapshot["module_counts"]
 

@@ -1,16 +1,28 @@
-"""PlaceMate AI — Main Streamlit entry point (Multi-User Cloud Edition).
+"""PlaceMate AI — Main Streamlit entry point (Anonymous Visitor Cloud Edition).
 
-Handles student authentication (Sign In / Register), profile completion routing,
-per-user Light/Dark theme persistence, Smartphone Simulator, and 9-page navigation.
+Opens directly without login, isolates each visitor via an anonymous visitor token
+and SQLite user_id, routes first-time visitors to Profile Setup, and returning visitors
+to the Dashboard, with per-visitor Light/Dark theme persistence and 9-page navigation.
 """
 
+import secrets
+import sys
 from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 import streamlit as st
 
 from utils.ai_helper import get_api_key_status
-from utils.auth_helper import authenticate_user, logout_user, register_user
-from utils.db_helper import get_all_real_assessment_records, get_student_profile, init_db, update_user_theme
+from utils.db_helper import (
+    ensure_anonymous_visitor,
+    get_all_real_assessment_records,
+    get_student_profile,
+    init_db,
+    update_user_theme,
+)
 from utils.readiness_engine import compute_readiness_snapshot
 from utils.ui_helper import (
     VIEW_DESKTOP,
@@ -66,76 +78,30 @@ def _toggle_mobile_menu() -> None:
     st.session_state["mobile_menu_open"] = not st.session_state.get("mobile_menu_open", False)
 
 
-# ---- AUTHENTICATION GATE ----
-auth_user = st.session_state.get("auth_user")
+# ---- ANONYMOUS VISITOR SESSION & DATA ISOLATION ----
+raw_vid = st.query_params.get("vid")
+if isinstance(raw_vid, list):
+    raw_vid = raw_vid[0] if raw_vid else ""
+clean_vid = "".join(c for c in str(raw_vid or "") if c.isalnum() or c in "-_")[:64]
 
-if not auth_user:
-    inject_saas_polish(is_mobile=False, is_dark=False)
-    _, mid_col, _ = st.columns([1, 1.8, 1])
-    with mid_col:
-        if LOGO_PATH.exists():
-            st.image(str(LOGO_PATH), width=230)
-        st.markdown("## Welcome to PlaceMate AI")
-        st.caption(
-            "Sign in or create your student account to access your private MBA placement workspace."
-        )
+if len(clean_vid) >= 12:
+    visitor_token = clean_vid
+elif st.session_state.get("visitor_token"):
+    visitor_token = str(st.session_state["visitor_token"])
+else:
+    visitor_token = secrets.token_urlsafe(16)
 
-        tab_login, tab_register, tab_forgot = st.tabs(
-            ["Sign In", "Create Account", "Forgot Password"]
-        )
+st.session_state["visitor_token"] = visitor_token
+if st.query_params.get("vid") != visitor_token:
+    st.query_params["vid"] = visitor_token
 
-        with tab_login:
-            with st.form("login_form"):
-                login_email = st.text_input("Email Address", placeholder="student@college.edu", key="login_email")
-                login_pw = st.text_input("Password", type="password", key="login_pw")
-                login_btn = st.form_submit_button(
-                    "Sign In",
-                    icon=":material/login:",
-                    type="primary",
-                    width="stretch",
-                )
-            if login_btn:
-                ok, result = authenticate_user(login_email, login_pw)
-                if ok and isinstance(result, dict):
-                    st.session_state["auth_user"] = result
-                    st.session_state["theme_mode"] = result.get("theme_mode", "Light")
-                    st.rerun()
-                else:
-                    st.error(str(result), icon=":material/error:")
+if (
+    not st.session_state.get("auth_user")
+    or st.session_state["auth_user"].get("visitor_token") != visitor_token
+):
+    st.session_state["auth_user"] = ensure_anonymous_visitor(visitor_token)
 
-        with tab_register:
-            with st.form("register_form"):
-                reg_email = st.text_input("Email Address", placeholder="student@college.edu", key="reg_email")
-                reg_pw = st.text_input("Password (min 8 characters)", type="password", key="reg_pw")
-                reg_pw2 = st.text_input("Confirm Password", type="password", key="reg_pw2")
-                reg_btn = st.form_submit_button(
-                    "Create Account",
-                    icon=":material/person_add:",
-                    type="primary",
-                    width="stretch",
-                )
-            if reg_btn:
-                ok, result = register_user(reg_email, reg_pw, reg_pw2)
-                if ok and isinstance(result, dict):
-                    st.session_state["auth_user"] = result
-                    st.session_state["theme_mode"] = "Light"
-                    st.success("Account created! Redirecting to Profile Setup...", icon=":material/check_circle:")
-                    st.rerun()
-                else:
-                    st.error(str(result), icon=":material/error:")
-
-        with tab_forgot:
-            st.info(
-                "Automated password-reset emails require an SMTP service or external auth provider "
-                "(such as Supabase Auth) configured in Streamlit Secrets. If you forgot your password on a "
-                "new demo session, please create a new account or contact your administrator.",
-                icon=":material/lock_reset:",
-                title="Password Reset Notice",
-            )
-    st.stop()
-
-
-# ---- AUTHENTICATED WORKSPACE ----
+auth_user = st.session_state["auth_user"]
 profile_completed = bool(auth_user.get("profile_completed", False))
 if "theme_mode" not in st.session_state:
     st.session_state["theme_mode"] = auth_user.get("theme_mode", "Light")
@@ -220,12 +186,12 @@ with st.sidebar:
         snap = {"overall_score": None, "readiness_category": "Unavailable", "assessed_count": 0}
     api_status = get_api_key_status()
 
-    display_name = profile.get("full_name") or auth_user.get("email", "Student")
+    display_name = profile.get("full_name") or "MBA Candidate"
     initials = "".join(part[0].upper() for part in display_name.split()[:2]) or "MB"
     sub_line = (
         f"{profile.get('specialization', '')} • {profile.get('graduation_year', '')}"
         if profile
-        else auth_user.get("email", "")
+        else "Complete your profile in Settings"
     )
     st.html(
         f"""
@@ -283,9 +249,6 @@ with st.sidebar:
     else:
         st.badge("API Key Not Set", icon=":material/key_off:", color="orange")
 
-    st.divider()
-    st.button("Sign Out", icon=":material/logout:", key="sidebar_logout_btn", on_click=logout_user, width="stretch")
-
 
 def _toggle_theme_mode() -> None:
     """Toggle between Light and Dark Mode and persist to the user's account."""
@@ -339,8 +302,6 @@ if is_mobile_view():
                     ):
                         st.session_state["mobile_menu_open"] = False
                         st.switch_page(pg)
-            st.divider()
-            st.button("Sign Out", icon=":material/logout:", key="mob_logout_btn", on_click=logout_user, width="stretch")
 
 with st.container(key="top_header_bar"):
     col_ratios = [2.2, 1.15] if is_mobile_view() else [5.2, 1.05]

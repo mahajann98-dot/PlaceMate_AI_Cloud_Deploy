@@ -238,6 +238,42 @@ def get_user_by_email(email: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+def ensure_anonymous_visitor(visitor_token: str) -> dict[str, Any]:
+    """Retrieve or create an isolated anonymous visitor record in the `users` table."""
+    clean_token = "".join(c for c in str(visitor_token) if c.isalnum() or c in "-_")[:64]
+    if len(clean_token) < 8:
+        raise ValueError("Invalid visitor token.")
+    synthetic_email = f"visitor_{clean_token}@placemate.local"
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT id, email, theme_mode, profile_completed, created_at FROM users WHERE email = ?",
+            (synthetic_email,),
+        ).fetchone()
+        if row:
+            rec = dict(row)
+            return {
+                "id": int(rec["id"]),
+                "email": rec["email"],
+                "visitor_token": clean_token,
+                "theme_mode": rec.get("theme_mode", "Light"),
+                "profile_completed": bool(rec.get("profile_completed", 0)),
+            }
+        cursor = conn.execute(
+            """
+            INSERT INTO users (email, password_hash, password_salt, theme_mode, profile_completed)
+            VALUES (?, 'anonymous', 'anonymous', 'Light', 0)
+            """,
+            (synthetic_email,),
+        )
+        return {
+            "id": int(cursor.lastrowid),
+            "email": synthetic_email,
+            "visitor_token": clean_token,
+            "theme_mode": "Light",
+            "profile_completed": False,
+        }
+
+
 def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     """Fetch a user account by ID."""
     with get_connection() as conn:

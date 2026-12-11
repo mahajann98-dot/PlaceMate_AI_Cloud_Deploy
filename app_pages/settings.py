@@ -36,8 +36,8 @@ col_profile, col_right = st.columns([3, 2])
 
 with col_profile:
     with st.container(border=True):
-        st.markdown("#### Student Profile")
-        st.caption(f"Account: **{auth_user.get('email', '')}** • Personalizes all 6 AI agents.")
+        st.markdown("#### Student Profile Setup" if is_first_setup else "#### Edit Student Profile")
+        st.caption("Private Visitor Workspace • Personalizes all 6 AI agents.")
         with st.form("student_profile_form"):
             full_name = st.text_input("Full Name *", value=profile.get("full_name", ""), key="prof_full_name")
             college_name = st.text_input("Business School / College *", value=profile.get("college_name", ""), key="prof_college")
